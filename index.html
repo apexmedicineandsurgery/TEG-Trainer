@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TEG Simulator for General Surgery Residents</title>
+    <style>
+        :root {
+            --bg-color: #2c3e50;
+            --primary-text: #ecf0f1;
+            --secondary-text: #bdc3c7;
+            --panel-bg: #34495e;
+            --border-color: #4a627a;
+            --accent-color: #3498db;
+            --abnormal-color: #e74c3c;
+            --trace-color: #2ecc71;
+            --cff-trace-color: #f1c40f;
+            --crt-trace-color: #3498db;
+            --grid-color: rgba(149, 165, 166, 0.2);
+        }
+
+        html { box-sizing: border-box; }
+        *, *:before, *:after { box-sizing: inherit; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--primary-text);
+            margin: 0;
+            padding: 15px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .main-container {
+            width: 100%;
+            max-width: 1300px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            flex-grow: 1;
+            min-height: 0;
+        }
+
+        .tab-nav {
+            margin-bottom: 15px;
+            flex-shrink: 0;
+        }
+        .tab-button {
+            padding: 10px 20px;
+            cursor: pointer;
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            color: var(--primary-text);
+            font-size: 1em;
+            border-bottom: none;
+            border-radius: 8px 8px 0 0;
+        }
+        .tab-button.active {
+            background-color: #4a627a;
+            font-weight: bold;
+        }
+
+        .tab-content {
+            display: none;
+            flex-grow: 1;
+            min-height: 0;
+        }
+        .tab-content.active {
+            display: grid;
+            grid-template-columns: 275px 1fr;
+            gap: 15px;
+            height: 100%;
+        }
+        
+        .left-column {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border-radius: 8px;
+            padding: 15px;
+            border: 1px solid var(--border-color);
+        }
+
+        h2, h3 {
+            color: var(--primary-text);
+            margin-top: 0;
+            border-bottom: 2px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+        
+        .control-group { margin-bottom: 15px; }
+        .control-group label {
+            display: flex; justify-content: space-between; font-weight: bold;
+            margin-bottom: 8px; font-size: 0.9em;
+        }
+        .control-group .value-display {
+            font-family: 'Courier New', Courier, monospace; background-color: var(--bg-color);
+            padding: 2px 6px; border-radius: 4px;
+        }
+        .abnormal { color: var(--abnormal-color); font-weight: bold; }
+
+        input[type="range"] {
+            width: 100%; -webkit-appearance: none; appearance: none;
+            background: transparent; cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track { background: var(--border-color); height: 6px; border-radius: 3px; }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; margin-top: -5px;
+            background-color: var(--accent-color); height: 16px; width: 16px; border-radius: 50%;
+        }
+
+        .presets { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+        .presets button {
+            background-color: var(--accent-color); color: white; border: none; padding: 10px;
+            border-radius: 5px; cursor: pointer; font-size: 0.9em; transition: background-color 0.2s;
+            flex-grow: 1; flex-basis: 80px;
+        }
+        .presets button:hover { background-color: #2980b9; }
+
+        .graph-container {
+            padding: 10px;
+            display: flex;
+            aspect-ratio: 16 / 9;
+            min-height: 0;
+        }
+        canvas {
+            background-color: #1c2833;
+            border-radius: 5px;
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .interpretation ul { padding-left: 20px; margin: 0; font-size: 0.9em; }
+        .interpretation li { margin-bottom: 15px; line-height: 1.5; }
+        .interpretation strong { color: var(--accent-color); }
+        .interpretation .formula {
+            font-family: 'Courier New', Courier, monospace; background: var(--bg-color);
+            padding: 10px; border-radius: 5px; text-align: center;
+            font-size: 1.1em; margin: 15px 0;
+        }
+        .cff-color { color: var(--cff-trace-color); }
+        .crt-color { color: var(--crt-trace-color); }
+
+        @media (max-width: 900px) {
+            body { height: auto; }
+            .main-container { min-height: 0; }
+            .tab-content.active { display: flex; flex-direction: column; height: auto; }
+            .left-column { overflow-y: visible; }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <div class="tab-nav">
+            <button id="tab-btn-classic" class="tab-button active">Classic TEG</button>
+            <button id="tab-btn-6s" class="tab-button">TEG 6s MA Breakdown</button>
+        </div>
+
+        <div id="tab-content-classic" class="tab-content active">
+            <div class="left-column">
+                <div class="panel controls">
+                    <h2>Controls & Presets</h2>
+                    <div class="control-group"><label>R-Time (min): <span id="r-value" class="value-display"></span></label><input type="range" id="r-slider" min="2" max="25" step="0.5" value="7"></div>
+                    <div class="control-group"><label>K-Time (min): <span id="k-value" class="value-display"></span></label><input type="range" id="k-slider" min="0.5" max="10" step="0.1" value="2"></div>
+                    <div class="control-group"><label>α-Angle (°): <span id="angle-value" class="value-display"></span></label></div>
+                    <div class="control-group"><label>MA (mm): <span id="ma-value" class="value-display"></span></label><input type="range" id="ma-slider" min="20" max="85" step="1" value="60"></div>
+                    <div class="control-group"><label>LY30 (%): <span id="ly30-value" class="value-display"></span></label><input type="range" id="ly30-slider" min="0" max="50" step="0.5" value="2"></div>
+                    <h3>Presets</h3>
+                    <div class="presets">
+                        <button data-preset="normal">Normal</button><button data-preset="hypercoagulable">Hypercoag</button><button data-preset="hyperfibrinolysis">Fibrinolysis</button><button data-preset="warfarin">Warfarin</button>
+                        <button data-preset="heparin">Heparin</button><button data-preset="platelet_dysfunction">ASA/Plavix</button><button data-preset="low_fibrinogen">Low Fibrinogen</button><button data-preset="dic">DIC</button>
+                    </div>
+                </div>
+                <div class="panel interpretation">
+                    <h2>Interpretation & Guidance</h2>
+                    <ul id="notes-classic"></ul>
+                </div>
+            </div>
+            <div class="panel graph-container">
+                <canvas id="tegCanvas"></canvas>
+            </div>
+        </div>
+
+        <div id="tab-content-6s" class="tab-content">
+            <div class="left-column">
+                <div class="panel controls">
+                    <h2>Controls</h2>
+                    <div class="control-group"><label>R-Time (min): <span id="r-value-6s" class="value-display"></span></label><input type="range" id="r-slider-6s" min="1" max="10" step="0.5" value="2.0"></div>
+                    <div class="control-group"><label><span class="cff-color">■</span> Fibrinogen (CFF MA): <span id="cff-ma-value" class="value-display"></span></label><input type="range" id="cff-ma-slider" min="2" max="30" step="1" value="15"></div>
+                    <div class="control-group"><label>K-Time (min): <span id="k-value-6s" class="value-display"></span></label></div>
+                    <div class="control-group"><label>Platelet Contribution: <span id="platelet-ma-value" class="value-display"></span></label><input type="range" id="platelet-ma-slider" min="5" max="60" step="1" value="45"></div>
+                    <div class="control-group"><label><span class="crt-color">■</span> Total MA (CRT): <span id="total-ma-value" class="value-display"></span></label></div>
+                    <div class="control-group"><label>LY30 (%): <span id="ly30-value-6s" class="value-display"></span></label><input type="range" id="ly30-slider-6s" min="0" max="50" step="0.5" value="2"></div>
+                </div>
+                <div class="panel interpretation">
+                    <h2>TEG 6s Breakdown & Guidance</h2>
+                    <div id="notes-6s">
+                        <p>The TEG 6s system gets rid of K and Angle. Instead, it runs a Citrated Rapid TEG (CRT) to assess the overall MA. The fibin contribution is evaluated by running an additional TEG where the platelets are inhibited to get the Citrated Functional Fibrinogen (CFF). The platelet contribution to the CRT MA is the difference between the CFF and CRT curves.</p>
+                        <div class="formula"><strong>Total MA ≈ <span class="cff-color">CFF-MA</span> + Platelet MA</strong></div>
+                        <ul>
+                            <li><strong class="cff-color">CFF (Functional Fibrinogen):</strong> An assay that inhibits platelets to measure the clot strength from <strong>fibrinogen alone</strong>. A low CFF-MA indicates hypofibrinogenemia.<br><strong>Action:</strong> Treat with <strong>Cryoprecipitate</strong> or fibrinogen concentrate.</li>
+                            <li><strong>Platelet Contribution:</strong> The additional clot strength provided by platelets. This is calculated, not directly measured. A low platelet contribution with a normal CFF-MA points to thrombocytopenia or platelet dysfunction.<br><strong>Action:</strong> Treat with <strong>Platelets</strong>.</li>
+                        </ul>
+                        <div id="notes-6s-dynamic"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel graph-container">
+                <canvas id="teg6sCanvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const classicTab = {
+                btn: document.getElementById('tab-btn-classic'),
+                content: document.getElementById('tab-content-classic'),
+                canvas: document.getElementById('tegCanvas'),
+                ctx: document.getElementById('tegCanvas').getContext('2d'),
+                params: {},
+                sliders: { r: document.getElementById('r-slider'), k: document.getElementById('k-slider'), ma: document.getElementById('ma-slider'), ly30: document.getElementById('ly30-slider') },
+                valueDisplays: { r: document.getElementById('r-value'), k: document.getElementById('k-value'), angle: document.getElementById('angle-value'), ma: document.getElementById('ma-value'), ly30: document.getElementById('ly30-value') },
+                notes: document.getElementById('notes-classic')
+            };
+
+            const teg6sTab = {
+                btn: document.getElementById('tab-btn-6s'),
+                content: document.getElementById('tab-content-6s'),
+                canvas: document.getElementById('teg6sCanvas'),
+                ctx: document.getElementById('teg6sCanvas').getContext('2d'),
+                params: {},
+                sliders: { r: document.getElementById('r-slider-6s'), cff_ma: document.getElementById('cff-ma-slider'), platelet_ma: document.getElementById('platelet-ma-slider'), ly30: document.getElementById('ly30-slider-6s') },
+                valueDisplays: { r: document.getElementById('r-value-6s'), cff_ma: document.getElementById('cff-ma-value'), platelet_ma: document.getElementById('platelet-ma-value'), k: document.getElementById('k-value-6s'), total_ma: document.getElementById('total-ma-value'), ly30: document.getElementById('ly30-value-6s') },
+                notes: document.getElementById('notes-6s-dynamic')
+            };
+
+            let activeTab = 'classic';
+            const NORMAL_RANGES = { r: { min: 5, max: 10 }, k: { min: 1, max: 3 }, angle: { min: 53, max: 72 }, ma: { min: 50, max: 70 }, ly30: { min: 0, max: 8 } };
+            const NORMAL_RANGES_6S = { r: { min: 1, max: 3 }, cff_ma: { min: 9, max: 21 }, total_ma: { min: 50, max: 70 }, ly30: { min: 0, max: 8 } };
+            const PRESETS = { normal: { r: 7, k: 2, ma: 60, ly30: 2 }, hypercoagulable: { r: 4, k: 1, ma: 75, ly30: 0 }, hyperfibrinolysis: { r: 6, k: 2, ma: 55, ly30: 25 }, warfarin: { r: 15, k: 5, ma: 60, ly30: 2 }, heparin: { r: 20, k: 7, ma: 55, ly30: 2 }, platelet_dysfunction: { r: 7, k: 2, ma: 40, ly30: 2 }, low_fibrinogen: { r: 8, k: 8, ma: 45, ly30: 2 }, dic: { r: 12, k: 6, ma: 35, ly30: 15 } };
+            const GRAPH_SETTINGS = { timeMax: 65, amplitudeMax: 80, graphPaddingX: 40, graphPaddingY: 30 };
+
+            let currentGraphWidth, currentGraphHeight, currentXScale, currentYScale, currentOriginY;
+
+            const updateScaling = (logicalWidth, logicalHeight) => {
+                currentGraphWidth = logicalWidth - (2 * GRAPH_SETTINGS.graphPaddingX);
+                currentGraphHeight = logicalHeight - (2 * GRAPH_SETTINGS.graphPaddingY);
+                currentXScale = currentGraphWidth / GRAPH_SETTINGS.timeMax;
+                currentYScale = (currentGraphHeight / 2) / GRAPH_SETTINGS.amplitudeMax;
+                currentOriginY = logicalHeight / 2;
+            }
+
+            const timeToX = (t) => GRAPH_SETTINGS.graphPaddingX + (t * currentXScale);
+            const ampToY = (a) => currentOriginY - (a * currentYScale);
+
+            const drawGrid = (ctx, logicalWidth, logicalHeight) => {
+                ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--grid-color');
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--secondary-text');
+                ctx.lineWidth = 1;
+                ctx.font = '10px Courier New';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                
+                for (let t = 0; t <= GRAPH_SETTINGS.timeMax; t += 5) {
+                    const x = timeToX(t);
+                    ctx.beginPath(); ctx.moveTo(x, GRAPH_SETTINGS.graphPaddingY); ctx.lineTo(x, logicalHeight - GRAPH_SETTINGS.graphPaddingY); ctx.stroke();
+                    if(t > 0) ctx.fillText(`${t}`, x + 3, logicalHeight - GRAPH_SETTINGS.graphPaddingY + 5);
+                }
+                for (let a = 0; a <= GRAPH_SETTINGS.amplitudeMax; a += 10) {
+                    const y = ampToY(a), y_neg = ampToY(-a);
+                    ctx.beginPath(); ctx.moveTo(GRAPH_SETTINGS.graphPaddingX, y); ctx.lineTo(logicalWidth - GRAPH_SETTINGS.graphPaddingX, y); ctx.moveTo(GRAPH_SETTINGS.graphPaddingX, y_neg); ctx.lineTo(logicalWidth - GRAPH_SETTINGS.graphPaddingX, y_neg); ctx.stroke();
+                    if(a > 0) { ctx.fillText(`${a}`, 5, y - 5); ctx.fillText(`${a}`, 5, y_neg - 5); }
+                }
+                ctx.fillText('Time (min)', logicalWidth / 2 - 20, logicalHeight - GRAPH_SETTINGS.graphPaddingY + 20);
+            };
+            
+            const generateTracePoints = (params) => {
+                const { r, k, ma, ly30 = 0 } = params;
+                const totalTime = GRAPH_SETTINGS.timeMax, tPeak = r + k * 2.5;
+                const points = [];
+                for (let i = 0; i <= totalTime * 5; i++) {
+                    const t = i / 5;
+                    let amplitude = 0;
+                    if (t >= r) {
+                        if (t < tPeak) {
+                            const midpoint = r + k * 1.2, steepness = 2.5 / k;
+                            amplitude = ma / (1 + Math.exp(-steepness * (t - midpoint)));
+                        } else {
+                            const decayRate = (ma * (ly30 / 100)) / 30;
+                            amplitude = ma - decayRate * (t - tPeak);
+                        }
+                    }
+                    amplitude = Math.max(0, amplitude);
+                    points.push({t: t, amp: amplitude});
+                }
+                return points;
+            }
+
+            const drawTrace = (ctx, points, color) => {
+                ctx.fillStyle = color;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(timeToX(points[0].t), ampToY(0));
+                points.forEach(p => { ctx.lineTo(timeToX(p.t), ampToY(p.amp)); });
+                for (let i = points.length - 1; i >= 0; i--) {
+                    ctx.lineTo(timeToX(points[i].t), ampToY(-points[i].amp));
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            };
+
+            const drawEducationalLabel = (ctx, x, y, title, text, h_align = 'right', v_align = 'bottom') => {
+                const logicalWidth = ctx.canvas.clientWidth;
+                const lines = text.split('\n');
+                const lineHeight = 14;
+                const boxWidth = 150;
+                const boxHeight = 20 + lines.length * lineHeight;
+                const pointerLength = 30;
+                const margin = GRAPH_SETTINGS.graphPaddingX + 5;
+
+                ctx.font = '11px Sans-Serif';
+                ctx.textBaseline = 'top';
+                ctx.textAlign = 'left';
+
+                let rectX = (h_align === 'right') ? x - boxWidth - pointerLength : x + pointerLength;
+                let rectY = (v_align === 'bottom') ? y + pointerLength : y - boxHeight - pointerLength;
+                let pointerStartY = (v_align === 'bottom') ? y + pointerLength : y - pointerLength;
+
+                rectX = Math.max(margin, rectX);
+                rectX = Math.min(logicalWidth - boxWidth - margin, rectX);
+
+                ctx.strokeStyle = '#ecf0f1';
+                ctx.fillStyle = 'rgba(44, 62, 80, 0.85)';
+                ctx.lineWidth = 1;
+                
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x, pointerStartY);
+                ctx.stroke();
+                
+                ctx.fillRect(rectX, rectY, boxWidth, boxHeight);
+                ctx.strokeRect(rectX, rectY, boxWidth, boxHeight);
+
+                ctx.fillStyle = '#ecf0f1';
+                ctx.font = 'bold 12px Sans-Serif';
+                ctx.fillText(title, rectX + 5, rectY + 5);
+                
+                ctx.font = '11px Sans-Serif';
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, rectX + 5, rectY + 20 + (i * lineHeight));
+                });
+            };
+
+            const initClassicTeg = () => {
+                Object.values(classicTab.sliders).forEach(slider => slider.addEventListener('input', fullUpdateClassic));
+                document.querySelectorAll('.presets button').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const preset = PRESETS[button.dataset.preset];
+                        for (const key in preset) { classicTab.sliders[key].value = preset[key]; }
+                        fullUpdateClassic();
+                    });
+                });
+                loadPreset('normal');
+            };
+
+            const fullUpdateClassic = () => {
+                updateClassicDisplays();
+                updateClassicInterpretation();
+                drawClassicTeg();
+            };
+            
+            const updateClassicDisplays = () => {
+                const params = classicTab.params, displays = classicTab.valueDisplays;
+                const isAbnormal = (p, v) => v < NORMAL_RANGES[p].min || v > NORMAL_RANGES[p].max;
+                for (const key in classicTab.sliders) {
+                    const value = parseFloat(classicTab.sliders[key].value);
+                    params[key] = value;
+                    displays[key].textContent = value.toFixed(1);
+                    displays[key].classList.toggle('abnormal', isAbnormal(key, value));
+                }
+                params.angle = Math.max(0, 82 - 9.5 * params.k);
+                displays.angle.textContent = params.angle.toFixed(1);
+                displays.angle.classList.toggle('abnormal', isAbnormal('angle', params.angle));
+            };
+            
+            const updateClassicInterpretation = () => {
+                const params = classicTab.params;
+                let notes = '';
+                if (params.r > NORMAL_RANGES.r.max) notes += `<li><strong>Prolonged R-Time:</strong> Delay in initial fibrin formation (factor deficiency or anticoagulants). <br><strong>Action:</strong> Consider <strong>Fresh Frozen Plasma (FFP)</strong>.</li>`;
+                else if (params.r < NORMAL_RANGES.r.min) notes += `<li><strong>Short R-Time:</strong> Rapid clot initiation, suggesting a hypercoagulable state.</li>`;
+                
+                if (params.k > NORMAL_RANGES.k.max || params.angle < NORMAL_RANGES.angle.min) {
+                    notes += `<li><strong>Prolonged K-Time / Low α-Angle:</strong> Slow clot strengthening (fibrinogen deficiency). 📉<br><strong>Action:</strong> Consider <strong>Cryoprecipitate</strong>.</li>`;
+                } else if (params.k < NORMAL_RANGES.k.min || params.angle > NORMAL_RANGES.angle.max) {
+                    notes += `<li><strong>Short K-Time / High α-Angle:</strong> Rapid clot formation and strengthening, often seen in hypercoagulable states.</li>`;
+                }
+                
+                if (params.ma < NORMAL_RANGES.ma.min) notes += `<li><strong>Low MA:</strong> Weak clot strength (low platelet count/function).<br><strong>Action:</strong> Consider <strong>Platelet Transfusion</strong>.</li>`;
+                else if (params.ma > NORMAL_RANGES.ma.max) notes += `<li><strong>High MA:</strong> Strong clot, suggesting a hypercoagulable state.</li>`;
+
+                if (params.ly30 > NORMAL_RANGES.ly30.max) notes += `<li><strong>High LY30:</strong> Excessive fibrinolysis. ⏳<br><strong>Action:</strong> Administer <strong>Tranexamic Acid (TXA)</strong>.</li>`;
+                if (notes === '') notes = '<li>All TEG parameters are within normal limits. ✅</li>';
+                classicTab.notes.innerHTML = notes;
+            };
+
+            const drawClassicTeg = () => {
+                const { ctx, canvas, params } = classicTab;
+                if(canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                updateScaling(canvas.clientWidth, canvas.clientHeight);
+                drawGrid(ctx, canvas.clientWidth, canvas.clientHeight);
+                const points = generateTracePoints(params);
+                drawTrace(ctx, points, getComputedStyle(document.documentElement).getPropertyValue('--trace-color'));
+                drawClassicLabels(params, points);
+            };
+            
+            const drawClassicLabels = (params, points) => {
+                const { r, k, ma, ly30 } = params;
+                const ctx = classicTab.ctx;
+                const tPeak = r + k * 2.5;
+
+                drawEducationalLabel(ctx, timeToX(r/2), ampToY(-5), 'R-Time', 'Cascade activation.\nNo significant cross-linking.', 'right', 'bottom');
+                drawEducationalLabel(ctx, timeToX(r + k), ampToY(20), 'Clot Kinetics (K, α)', 'Fibrin cross-linking &\nplatelet aggregation.', 'right', 'top');
+                drawEducationalLabel(ctx, timeToX(tPeak), ampToY(ma), 'Max Amplitude (MA)', 'Maximum strength of the\nplatelet-fibrin plug.', 'left', 'bottom');
+                
+                if (ly30 > NORMAL_RANGES.ly30.max) {
+                     const t_ly30_calc = tPeak + 15;
+                     const ly30_point_index = Math.floor(t_ly30_calc * 5);
+                     if (ly30_point_index < points.length) {
+                         const ly30_point = points[ly30_point_index];
+                         drawEducationalLabel(ctx, timeToX(t_ly30_calc), ampToY(ly30_point.amp), 'Lysis (LY30)', 'Plasminogen activation &\nfibrinolysis (clot breakdown).', 'left', 'top');
+                     }
+                }
+            };
+            const loadPreset = (presetName) => {
+                const preset = PRESETS[presetName];
+                for (const key in preset) { classicTab.sliders[key].value = preset[key]; }
+                fullUpdateClassic();
+            };
+
+            const initTeg6s = () => {
+                Object.values(teg6sTab.sliders).forEach(slider => slider.addEventListener('input', fullUpdateTeg6s));
+                fullUpdateTeg6s();
+            };
+            const fullUpdateTeg6s = () => {
+                updateTeg6sDisplays();
+                drawTeg6s();
+            };
+            const updateTeg6sDisplays = () => {
+                const params = teg6sTab.params, displays = teg6sTab.valueDisplays;
+                const isAbnormal6s = (p, v) => {
+                    const range = NORMAL_RANGES_6S[p];
+                    if (!range) return false;
+                    return v < range.min || v > range.max;
+                };
+
+                params.r = parseFloat(teg6sTab.sliders.r.value);
+                params.cff_ma = parseFloat(teg6sTab.sliders.cff_ma.value);
+                params.platelet_ma = parseFloat(teg6sTab.sliders.platelet_ma.value);
+                params.total_ma = params.cff_ma + params.platelet_ma;
+                params.k = Math.max(0.5, 10 - (params.cff_ma * 0.4));
+                params.ly30 = parseFloat(teg6sTab.sliders.ly30.value);
+                
+                displays.r.textContent = params.r.toFixed(1);
+                displays.r.classList.toggle('abnormal', isAbnormal6s('r', params.r));
+                displays.cff_ma.textContent = params.cff_ma.toFixed(1);
+                displays.cff_ma.classList.toggle('abnormal', isAbnormal6s('cff_ma', params.cff_ma));
+                displays.total_ma.textContent = params.total_ma.toFixed(1);
+                displays.total_ma.classList.toggle('abnormal', isAbnormal6s('total_ma', params.total_ma));
+                displays.ly30.textContent = params.ly30.toFixed(1);
+                displays.ly30.classList.toggle('abnormal', isAbnormal6s('ly30', params.ly30));
+                displays.platelet_ma.textContent = params.platelet_ma.toFixed(1);
+                displays.k.textContent = params.k.toFixed(1);
+                
+                let notes = '<ul>';
+                if (params.r > NORMAL_RANGES_6S.r.max) notes += `<li><strong>Prolonged R-Time:</strong> Suggests factor deficiency.</li>`;
+                else if (params.r < NORMAL_RANGES_6S.r.min) notes += `<li><strong>Short R-Time:</strong> Suggests hypercoagulability.</li>`;
+                
+                if (params.cff_ma < NORMAL_RANGES_6S.cff_ma.min) notes += `<li>The low CFF-MA (${params.cff_ma.toFixed(1)} mm) suggests <strong>hypofibrinogenemia</strong>.</li>`;
+                else if (params.cff_ma > NORMAL_RANGES_6S.cff_ma.max) notes += `<li>The high CFF-MA (${params.cff_ma.toFixed(1)} mm) suggests high fibrinogen levels, contributing to a <strong>hypercoagulable</strong> state.</li>`;
+                
+                if (params.total_ma < NORMAL_RANGES_6S.total_ma.min) {
+                    if (params.cff_ma < NORMAL_RANGES_6S.cff_ma.min) {
+                         notes += `<li>The low Total MA (${params.total_ma.toFixed(1)} mm) is primarily driven by a low fibrinogen contribution (<strong>low CFF-MA</strong>).</li>`;
+                    } else {
+                         notes += `<li>The low Total MA (${params.total_ma.toFixed(1)} mm) appears to be driven by poor <strong>platelet contribution</strong>.</li>`;
+                    }
+                } else if (params.total_ma > NORMAL_RANGES_6S.total_ma.max) {
+                    notes += `<li>The high Total MA (${params.total_ma.toFixed(1)} mm) indicates a strong clot, suggesting a <strong>hypercoagulable</strong> state.</li>`;
+                }
+
+                if (params.ly30 > NORMAL_RANGES_6S.ly30.max) notes += `<li><strong>High LY30:</strong> Indicates excessive fibrinolysis. Consider <strong>TXA</strong>.</li>`;
+
+                if (notes === '<ul>') notes = '<p>Components appear balanced.</p>'; else notes += '</ul>';
+                teg6sTab.notes.innerHTML = notes;
+            };
+            const drawTeg6s = () => {
+                const { ctx, canvas, params } = teg6sTab;
+                if(canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                updateScaling(canvas.clientWidth, canvas.clientHeight);
+                drawGrid(ctx, canvas.clientWidth, canvas.clientHeight);
+
+                const cffParams = { r: params.r, k: params.k, ma: params.cff_ma, ly30: params.ly30 };
+                const cffPoints = generateTracePoints(cffParams);
+                drawTrace(ctx, cffPoints, getComputedStyle(document.documentElement).getPropertyValue('--cff-trace-color'));
+                
+                ctx.globalAlpha = 0.6;
+                const crtParams = { r: params.r, k: params.k, ma: params.total_ma, ly30: params.ly30 };
+                const crtPoints = generateTracePoints(crtParams);
+                drawTrace(ctx, crtPoints, getComputedStyle(document.documentElement).getPropertyValue('--crt-trace-color'));
+                ctx.globalAlpha = 1.0;
+                
+                drawTeg6sLabels(params, crtPoints);
+            };
+            const drawTeg6sLabels = (params, points) => {
+                const ctx = teg6sTab.ctx;
+                const { r, k, cff_ma, total_ma, ly30 } = params;
+                const tPeak = r + k * 2.5;
+                
+                drawEducationalLabel(ctx, timeToX(r / 2), ampToY(0), 'R-Time', 'Cascade activation.\nNo significant cross-linking.', 'right', 'bottom');
+                drawEducationalLabel(ctx, timeToX(tPeak), ampToY(total_ma), 'CRT-MA', 'Max strength from fibrin\nand platelets combined.', 'left', 'bottom');
+                drawEducationalLabel(ctx, timeToX(r + k * 1.5), ampToY(cff_ma), 'CFF-MA', 'Clot strength from\nfibrin alone.', 'right', 'top');
+
+                if (ly30 > NORMAL_RANGES_6S.ly30.max) {
+                     const t_ly30_calc = tPeak + 15;
+                     const ly30_point_index = Math.floor(t_ly30_calc * 5);
+                     if (ly30_point_index < points.length) {
+                         const ly30_point = points[ly30_point_index];
+                         drawEducationalLabel(ctx, timeToX(t_ly30_calc), ampToY(ly30_point.amp), 'Lysis (LY30)', 'Plasminogen activation &\nfibrinolysis (clot breakdown).', 'left', 'top');
+                     }
+                }
+            };
+
+            const switchTab = (tabName) => {
+                activeTab = tabName;
+                
+                classicTab.content.classList.remove('active');
+                teg6sTab.content.classList.remove('active');
+                classicTab.btn.classList.remove('active');
+                teg6sTab.btn.classList.remove('active');
+
+                if (tabName === 'classic') {
+                    classicTab.content.classList.add('active');
+                    classicTab.btn.classList.add('active');
+                } else {
+                    teg6sTab.content.classList.add('active');
+                    teg6sTab.btn.classList.add('active');
+                }
+                setTimeout(resizeAndDraw, 0);
+            };
+            classicTab.btn.addEventListener('click', () => switchTab('classic'));
+            teg6sTab.btn.addEventListener('click', () => switchTab('6s'));
+
+            const resizeCanvas = (tab) => {
+                const container = tab.content.querySelector('.graph-container');
+                if (!container) return;
+                const dpr = window.devicePixelRatio || 1;
+                const rect = container.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                
+                tab.canvas.width = rect.width * dpr;
+                tab.canvas.height = rect.height * dpr;
+                tab.canvas.style.width = `${rect.width}px`;
+                tab.canvas.style.height = `${rect.height}px`;
+                tab.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            };
+
+            const resizeAndDraw = () => {
+                if (activeTab === 'classic') {
+                    resizeCanvas(classicTab);
+                    drawClassicTeg();
+                } else {
+                    resizeCanvas(teg6sTab);
+                    drawTeg6s();
+                }
+            };
+            window.addEventListener('resize', resizeAndDraw);
+
+            initClassicTeg();
+            initTeg6s();
+            setTimeout(() => { switchTab('classic'); }, 50); 
+        });
+    </script>
+</body>
+</html>
